@@ -50,7 +50,8 @@ def on_message(client, userdata, msg):
     
     item_id = after['id']
     item_type = after['label']
-    if item_type=='waste_bin':
+
+    if item_type in ('waste_bin', 'bird'):
         return
 
     sub_label = after.get("sub_label")
