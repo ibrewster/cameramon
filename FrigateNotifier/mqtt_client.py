@@ -9,6 +9,7 @@ from .notifier import notify
 from .utils import save_annotations
 
 DELIVERY_SERVICES = frozenset(("usps", "ups", "fedex", "amazon", "dhl"))
+MONITORED_CAMERAS = frozenset(("drivecam", "doorbellcam", "doorbell_main"))
 
 def on_disconnect(client, userdata, disconnect_flags, reason, properties):
     # Determine if the disconnect reason might be resolved with a retry
@@ -45,7 +46,7 @@ def on_message(client, userdata, msg):
 
     after = payload['after']
     camera = after['camera']
-    if camera not in ['drivecam', 'doorbellcam']:
+    if camera not in MONITORED_CAMERAS:
         return
     
     item_id = after['id']
