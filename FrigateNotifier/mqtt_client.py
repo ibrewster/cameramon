@@ -56,6 +56,8 @@ def on_message(client, userdata, msg):
         return
 
     sub_label = after.get("sub_label")
+    zones = after.get('current_zones') or []
+    zones_str = ", ".join(zones) if zones else "none"
 
     # See if we need to remove this object (end time set)
     if after['end_time'] is not None:
@@ -85,29 +87,35 @@ def on_message(client, userdata, msg):
     
     # see if this is a new object
     if item_id not in frigate.known_objects:
-        if not after['current_zones']:
+        if not zones:
             # ignore the object if not in any zones
             logging.debug(f"Ignoring {item_type} as it is not in the zones")
             # Log if it's a delivery vehicle, though, since we want to know if they are just outside the zone
             if delivery_vehicle:
-                logging.info(f"Detected delivery vehicle {tag} outside of zones")
+                logging.info(f"Detected delivery vehicle {tag} outside of zones on camera '{camera}'")
                 # notify_package(tag)
             return
         
         # Notify about package delivery as soon as they are in the zone
         if item_type == 'package' or delivery_vehicle:
-            notify_package(tag)
+            notify_package(tag, camera=camera, zones=zones, item_type=item_type)
             
         if after['pending_loitering']:
             logging.debug(f"Ignoring {item_type} as it is pending Loitering")
             return            
 
         # add the object to our list
-        logging.info(f"NEW {item_type}, {after['score'] * 100:.2f}%: Adding {item_type} with id {item_id}, sub-label: {sub_label} to the tracked list")
+        logging.info(
+            f"NEW {item_type}, {after['score'] * 100:.2f}% on camera '{camera}' in zone(s): {zones_str}: "
+            f"Adding {item_type} with id {item_id}, sub-label: {sub_label} to the tracked list"
+        )
         obj = frigate.FrigateObject(after)
         frigate.known_objects[item_id] = obj
 
         if obj.is_moving:
+            logging.info(
+                f"Sending alert for {obj.type} ({obj.conf * 100:.2f}%) on camera '{camera}' in zone(s): {zones_str}"
+            )
             # Save the payload
             save_annotations(payload)
             notify(obj.type, 'new', obj.conf)
@@ -117,12 +125,19 @@ def on_message(client, userdata, msg):
     else:
         obj = frigate.known_objects.get(item_id, frigate.FrigateObject(after))
         if not obj.delivery and delivery_vehicle and (time.time() - obj.created) < frigate.DELIVERY_TAG_UPDATE_WINDOW:
-            logging.info("Vehicle type changed to delivery")
-            notify_package(tag)
+            logging.info(f"Vehicle type changed to delivery ({tag}) on camera '{camera}' in zone(s): {zones_str}")
+            notify_package(tag, camera=camera, zones=zones, item_type=item_type)
+        was_moving = obj.is_moving
         obj.update(after)
+        if not was_moving and obj.is_moving:
+            logging.info(
+                f"Sending alert for {obj.type} ({obj.conf * 100:.2f}%) starting motion on camera '{camera}' in zone(s): {zones_str}"
+            )
 
-def notify_package(type_):
-    logging.info("***PACKAGE DELIVERY***")    
+def notify_package(type_, camera=None, zones=None, item_type=None):
+    zones_str = ", ".join(zones) if zones else "none"
+    detected = f"{item_type} ({type_})" if item_type and type_ else (type_ or item_type or "unknown")
+    logging.info(f"***PACKAGE DELIVERY*** {detected} on camera '{camera}' in zone(s): {zones_str}")
     topic = 'delivery/usps' if type_ == 'usps' else 'delivery/parcel'
     notify.send_custom("ON", topic, retain=True)            
     

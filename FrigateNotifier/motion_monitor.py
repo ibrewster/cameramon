@@ -42,7 +42,7 @@ def MotionMonitor():
             notify(types, 'motion', confidences)
 
         for _id in orphaned_ids:
-            moving_objects.discard(item)
+            moving_objects.discard(_id)
 
         time.sleep(2) # Throttle this loop to run not more often than once every two seconds.
 
